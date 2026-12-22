@@ -13,7 +13,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 DB_PATH = Path(os.environ.get("DB_PATH", ROOT / "questions.db"))
 MODEL = os.environ.get("GROK_MODEL", "grok-4.3")
-XAI_URL = "https://api.x.ai/v1/chat/completions"
+XAI_URL = "https://api.x.ai/v1/responses"
 DAILY_GENERATION_LIMIT = 12
 LEVELS = {
     "easy": ("쉬움", "초등학교 교사", "초등학생이 이해할 수 있는 기초 개념과 일상적인 예시"),
@@ -98,13 +98,12 @@ def ask_grok(instructions, data, schema):
         raise AppError("GROK_MODEL 설정이 올바르지 않습니다. 서버 설정을 확인해 주세요.")
     body = {
         "model": MODEL,
-        "messages": [
+        "input": [
             {"role": "system", "content": instructions},
             {"role": "user", "content": json.dumps(data, ensure_ascii=False)},
         ],
-        "response_format": {
-            "type": "json_schema",
-            "json_schema": {"name": "result", "schema": schema},
+        "text": {
+            "format": {"type": "json_schema", "name": "result", "schema": schema},
         },
     }
     request = urllib.request.Request(
@@ -135,14 +134,16 @@ def ask_grok(instructions, data, schema):
     try:
         if not isinstance(result, dict):
             raise ValueError("response is not an object")
-        choice = result["choices"][0]
-        message = choice["message"]
-        if message.get("refusal") or choice.get("finish_reason") == "content_filter":
+        message_items = [item for item in result.get("output", []) if item.get("type") == "message"]
+        contents = [part for item in message_items for part in item.get("content", [])]
+        if any(part.get("type") == "refusal" for part in contents):
             raise AppError("AI가 이 주제의 문제 생성을 거절했습니다. 다른 주제를 입력해 주세요.")
-        reason = choice.get("finish_reason")
-        if reason != "stop":
-            raise ValueError(f"response was not completed: {reason}")
-        return json.loads(message["content"])
+        if result.get("status") != "completed":
+            raise ValueError(f"response was not completed: {result.get('status')}")
+        texts = [part["text"] for part in contents if part.get("type") == "output_text"]
+        if len(texts) != 1:
+            raise ValueError("expected one output text")
+        return json.loads(texts[0])
     except (KeyError, IndexError, AttributeError, TypeError, ValueError) as exc:
         print(f"Invalid Grok response: {exc}", file=sys.stderr)
         raise AppError("AI 응답을 처리하지 못했습니다. 다시 시도해 주세요.") from exc
