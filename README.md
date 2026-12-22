@@ -15,7 +15,7 @@ python server.py
 
 브라우저에서 `http://127.0.0.1:8000`을 엽니다. 서버 종료는 `Ctrl+C`를 누릅니다. API 사용에는 비용이 발생할 수 있습니다. 키를 코드에 저장하거나 공유하지 마세요.
 
-기본 모델은 `grok-4.3`입니다. 필요한 경우 서버를 시작하기 전에 `$env:GROK_MODEL = "모델명"`으로 변경할 수 있습니다. 해당 모델은 xAI Chat Completions API의 `json_schema` 구조화 출력을 지원해야 합니다. 모델별 단가와 크레딧은 [xAI 모델 문서](https://docs.x.ai/developers/models)와 xAI 콘솔에서 확인하세요. 포트는 `$env:PORT = "8001"`처럼 변경할 수 있습니다.
+기본 모델은 `grok-4.3`입니다. 필요한 경우 서버를 시작하기 전에 `$env:GROK_MODEL = "모델명"`으로 변경할 수 있습니다. 해당 모델은 xAI Responses API(`/v1/responses`)의 `text.format` `json_schema` 구조화 출력을 지원해야 합니다. 모델별 단가와 크레딧은 [xAI 모델 문서](https://docs.x.ai/developers/models)와 xAI 콘솔에서 확인하세요. 포트는 `$env:PORT = "8001"`처럼 변경할 수 있습니다.
 
 `index.html`을 파일로 직접 열거나 정적 미리보기 서버로 열면 화면은 보일 수 있지만 문제 생성과 저장은 작동하지 않습니다. `/api/sets`를 제공하는 `server.py`를 실행한 뒤 위 주소로 접속해야 합니다.
 
