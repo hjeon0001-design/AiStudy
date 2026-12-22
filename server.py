@@ -12,7 +12,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 DB_PATH = Path(os.environ.get("DB_PATH", ROOT / "questions.db"))
-MODEL = os.environ.get("GEMINI_MODEL", "gemini-helium")
+MODEL = os.environ.get("GROK_MODEL", "grok-4.3")
+XAI_URL = "https://api.x.ai/v1/chat/completions"
 DAILY_GENERATION_LIMIT = 12
 LEVELS = {
     "easy": ("쉬움", "초등학교 교사", "초등학생이 이해할 수 있는 기초 개념과 일상적인 예시"),
@@ -89,62 +90,61 @@ def reserve_generation():
         return cursor.rowcount == 1
 
 
-def ask_gemini(instructions, data, schema):
-    key = os.environ.get("GEMINI_API_KEY", "").strip()
+def ask_grok(instructions, data, schema):
+    key = os.environ.get("XAI_API_KEY", "").strip()
     if not key:
-        raise AppError("GEMINI_API_KEY가 설정되지 않았습니다. 서버 설정을 확인해 주세요.")
+        raise AppError("XAI_API_KEY가 설정되지 않았습니다. 서버 설정을 확인해 주세요.")
     if not re.fullmatch(r"[A-Za-z0-9._-]+", MODEL):
-        raise AppError("GEMINI_MODEL 설정이 올바르지 않습니다. 서버 설정을 확인해 주세요.")
+        raise AppError("GROK_MODEL 설정이 올바르지 않습니다. 서버 설정을 확인해 주세요.")
     body = {
-        "systemInstruction": {"parts": [{"text": instructions}]},
-        "contents": [{"role": "user", "parts": [{"text": json.dumps(data, ensure_ascii=False)}]}],
-        "generationConfig": {
-            "responseMimeType": "application/json",
-            "responseJsonSchema": schema,
+        "model": MODEL,
+        "messages": [
+            {"role": "system", "content": instructions},
+            {"role": "user", "content": json.dumps(data, ensure_ascii=False)},
+        ],
+        "response_format": {
+            "type": "json_schema",
+            "json_schema": {"name": "result", "schema": schema},
         },
     }
     request = urllib.request.Request(
-        f"https://generativelanguage.googleapis.com/v1beta/models/{MODEL}:generateContent",
+        XAI_URL,
         data=json.dumps(body, ensure_ascii=False).encode("utf-8"),
-        headers={"x-goog-api-key": key, "Content-Type": "application/json"},
+        headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
         method="POST",
     )
     try:
         with urllib.request.urlopen(request, timeout=90) as response:
             result = json.load(response)
     except urllib.error.HTTPError as exc:
-        print(f"Gemini API HTTP error: {exc.code}", file=sys.stderr)
+        print(f"Grok API HTTP error: {exc.code}", file=sys.stderr)
         if exc.code in (401, 403):
-            raise AppError("Gemini API 인증에 실패했습니다. API 키와 권한을 확인해 주세요.") from exc
+            raise AppError("Grok API 인증에 실패했습니다. API 키와 권한을 확인해 주세요.") from exc
         if exc.code == 429:
-            raise AppError("Gemini API 요청 또는 사용 한도에 도달했습니다. 잠시 후 다시 시도하거나 Google AI Studio에서 할당량을 확인해 주세요.") from exc
+            raise AppError("Grok API 요청 또는 사용 한도에 도달했습니다. 잠시 후 다시 시도하거나 xAI 콘솔에서 크레딧을 확인해 주세요.") from exc
         if exc.code in (400, 404):
-            raise AppError("Gemini API 요청에 실패했습니다. API 키와 모델 설정을 확인해 주세요.") from exc
-        raise AppError("Gemini 서비스 요청에 실패했습니다. 서버 로그를 확인해 주세요.") from exc
+            raise AppError("Grok API 요청에 실패했습니다. API 키와 모델 설정을 확인해 주세요.") from exc
+        raise AppError("Grok 서비스 요청에 실패했습니다. 서버 로그를 확인해 주세요.") from exc
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
-        print(f"Gemini connection error: {exc}", file=sys.stderr)
+        print(f"Grok connection error: {exc}", file=sys.stderr)
         raise AppError("AI 서비스에 연결하지 못했습니다. 잠시 후 다시 시도해 주세요.") from exc
     except (ValueError, UnicodeDecodeError) as exc:
-        print(f"Invalid Gemini response: {exc}", file=sys.stderr)
+        print(f"Invalid Grok response: {exc}", file=sys.stderr)
         raise AppError("AI 응답을 처리하지 못했습니다. 다시 시도해 주세요.") from exc
 
     try:
         if not isinstance(result, dict):
             raise ValueError("response is not an object")
-        feedback = result.get("promptFeedback", {})
-        if isinstance(feedback, dict) and feedback.get("blockReason"):
+        choice = result["choices"][0]
+        message = choice["message"]
+        if message.get("refusal") or choice.get("finish_reason") == "content_filter":
             raise AppError("AI가 이 주제의 문제 생성을 거절했습니다. 다른 주제를 입력해 주세요.")
-        candidate = result["candidates"][0]
-        reason = candidate.get("finishReason")
-        if reason in ("SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII"):
-            raise AppError("AI가 이 주제의 문제 생성을 거절했습니다. 다른 주제를 입력해 주세요.")
-        if reason != "STOP":
+        reason = choice.get("finish_reason")
+        if reason != "stop":
             raise ValueError(f"response was not completed: {reason}")
-        parts = candidate["content"]["parts"]
-        text = "".join(part["text"] for part in parts if not part.get("thought") and "text" in part)
-        return json.loads(text)
+        return json.loads(message["content"])
     except (KeyError, IndexError, AttributeError, TypeError, ValueError) as exc:
-        print(f"Invalid Gemini response: {exc}", file=sys.stderr)
+        print(f"Invalid Grok response: {exc}", file=sys.stderr)
         raise AppError("AI 응답을 처리하지 못했습니다. 다시 시도해 주세요.") from exc
 
 
@@ -194,7 +194,7 @@ def generate_questions(subject, topic, level):
     )
     feedback = ""
     for _ in range(2):
-        result = ask_gemini(
+        result = ask_grok(
             instructions, {"subject": subject, "topic": topic, "review_feedback": feedback},
             QUESTION_SCHEMA,
         )
@@ -204,7 +204,7 @@ def generate_questions(subject, topic, level):
             print(f"Invalid generated quiz: {exc}", file=sys.stderr)
             feedback = "문제는 정확히 5개, 각 문제는 서로 다른 보기 4개와 1~4번 정답을 포함해야 합니다."
             continue
-        review = ask_gemini(
+        review = ask_grok(
             review_instructions,
             {"subject": subject, "topic": topic, "questions": questions},
             REVIEW_SCHEMA,
