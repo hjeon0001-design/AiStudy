@@ -1,0 +1,8 @@
+questions.db
+questions.db-journal
+questions.db-shm
+questions.db-wal
+__pycache__/
+.env
+*.py[cod]
+*.db

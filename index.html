@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f8f8f5">
+  <title>한 칸씩 | 나만의 AI 학습 문제</title>
+  <link rel="stylesheet" href="./style.css">
+  <script src="./app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="./" aria-label="한 칸씩 홈"><span class="brand-mark">✳</span> 한 칸씩 <span class="brand-sub">AI STUDY</span></a>
+      <span class="top-note"><span class="status-dot"></span> 나에게 맞춘 배움</span>
+    </div>
+  </header>
+
+  <main class="container">
+    <section id="setup" aria-labelledby="page-title">
+      <div class="intro">
+        <div class="eyebrow"><span>✦</span> 나만의 학습 메이트</div>
+        <h1 id="page-title">먼저 나에게 맞는<br><em>난이도를 골라요</em></h1>
+        <p>선택한 수준을 벗어나지 않도록 문제를 만들고 검토해요.<br>난이도 선택 후 과목과 학습 주제를 입력할 수 있어요.</p>
+      </div>
+
+      <form id="quiz-form">
+        <section id="level-step" class="section-block" aria-labelledby="level-title">
+          <div class="section-heading">
+            <div><span class="step">STEP 01</span><h2 id="level-title">나의 난이도 선택하기</h2></div>
+            <span class="section-hint">하나를 선택해 주세요</span>
+          </div>
+          <div class="levels">
+            <label class="level-card easy">
+              <input type="radio" name="level" value="easy" required>
+              <span class="level-top"><span class="level-icon">✿</span><span class="check">✓</span></span>
+              <span class="level-name">쉬움 <small>초등학생</small></span>
+              <span class="level-description">기초부터 차근차근<br>쉽고 친절하게 배워요.</span>
+              <span class="teacher">초등학교 선생님 <span>↗</span></span>
+            </label>
+            <label class="level-card medium">
+              <input type="radio" name="level" value="medium" required>
+              <span class="level-top"><span class="level-icon">◈</span><span class="check">✓</span></span>
+              <span class="level-name">보통 <small>중·고등학생</small></span>
+              <span class="level-description">배운 개념을 연결하고<br>생각하는 힘을 길러요.</span>
+              <span class="teacher">중·고등학교 선생님 <span>↗</span></span>
+            </label>
+            <label class="level-card hard">
+              <input type="radio" name="level" value="hard" required>
+              <span class="level-top"><span class="level-icon">✳</span><span class="check">✓</span></span>
+              <span class="level-name">어려움 <small>대학생</small></span>
+              <span class="level-description">원리를 깊이 탐구하고<br>다양하게 응용해요.</span>
+              <span class="teacher">대학교 교수님 <span>↗</span></span>
+            </label>
+          </div>
+          <button type="button" id="continue" disabled>이 난이도로 시작하기 <span>→</span></button>
+        </section>
+
+        <section id="topic-section" class="section-block topic-section" aria-labelledby="topic-title" hidden>
+          <div class="section-heading">
+            <div><span class="step">STEP 02</span><h2 id="topic-title">어떤 내용을 공부할까요?</h2><p id="selected-level" class="selected-level"></p></div>
+            <button type="button" id="change-level" class="text-button">난이도 변경</button>
+            <span class="section-hint">언제든 자유롭게 바꿀 수 있어요</span>
+          </div>
+          <div class="form-panel">
+            <div class="field"><label for="subject">과목</label><input id="subject" name="subject" maxlength="100" value="AI" required placeholder="예: AI"></div>
+            <div class="field topic-field"><label for="topic">학습 주제</label><input id="topic" name="topic" maxlength="300" value="AI에 대한 이해" required placeholder="예: AI에 대한 이해"></div>
+            <button type="submit" id="generate">문제 만들기 <span>→</span></button>
+          </div>
+          <p class="form-note"><span>✧</span> 선택한 수준에 맞춰 객관식 문제 5개를 만들어요. AI 검토를 거치지만 난이도와 정답의 정확성이 보장되지는 않습니다.</p>
+          <p id="form-message" class="message" role="status" aria-live="polite"></p>
+        </section>
+      </form>
+    </section>
+
+    <section id="saved-section" class="saved-section" aria-labelledby="saved-title" hidden>
+      <div class="section-heading">
+        <div><span class="step">MY LEARNING</span><h2 id="saved-title">나의 학습 카드 <span id="set-count" class="count">0</span></h2></div>
+        <span class="section-hint">최근 생성한 문제를 다시 볼 수 있어요</span>
+      </div>
+      <div id="saved-content" aria-live="polite"><div class="empty"><span class="empty-icon">✧</span><strong>아직 만들어진 학습 카드가 없어요</strong><p>첫 번째 문제를 만들고 배움을 시작해 보세요.</p></div></div>
+    </section>
+  </main>
+  <footer><span><b>✳ 한 칸씩</b> &nbsp; 작은 배움이 쌓여 큰 변화가 됩니다.</span><span>LEARN AT YOUR OWN PACE</span></footer>
+</body>
+</html>
