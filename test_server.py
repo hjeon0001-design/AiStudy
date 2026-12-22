@@ -69,9 +69,10 @@ class GrokTests(unittest.TestCase):
         self.addCleanup(self.key_patch.stop)
 
     def test_request_and_structured_response(self):
-        response = {"choices": [{
-            "finish_reason": "stop",
-            "message": {"role": "assistant", "content": '{"approved": true, "reason": "적절함"}'},
+        response = {"status": "completed", "output": [{
+            "type": "message",
+            "role": "assistant",
+            "content": [{"type": "output_text", "text": '{"approved": true, "reason": "적절함"}'}],
         }]}
         with patch.object(server.urllib.request, "urlopen", return_value=io.BytesIO(
             json.dumps(response, ensure_ascii=False).encode("utf-8")
@@ -79,24 +80,25 @@ class GrokTests(unittest.TestCase):
             result = server.ask_grok("검토 지시", {"subject": "수학"}, server.REVIEW_SCHEMA)
         self.assertEqual(result, {"approved": True, "reason": "적절함"})
         request = urlopen.call_args.args[0]
-        self.assertEqual(request.full_url, "https://api.x.ai/v1/chat/completions")
+        self.assertEqual(request.full_url, "https://api.x.ai/v1/responses")
         self.assertEqual(request.get_header("Authorization"), "Bearer test-key")
         body = json.loads(request.data)
         self.assertEqual(body["model"], server.MODEL)
-        self.assertEqual(body["messages"][0], {"role": "system", "content": "검토 지시"})
-        self.assertEqual(json.loads(body["messages"][1]["content"]), {"subject": "수학"})
-        self.assertEqual(body["response_format"], {
-            "type": "json_schema",
-            "json_schema": {"name": "result", "schema": server.REVIEW_SCHEMA},
+        self.assertEqual(body["input"][0], {"role": "system", "content": "검토 지시"})
+        self.assertEqual(json.loads(body["input"][1]["content"]), {"subject": "수학"})
+        self.assertEqual(body["text"], {
+            "format": {"type": "json_schema", "name": "result", "schema": server.REVIEW_SCHEMA},
         })
 
     def test_refused_or_incomplete_responses_fail(self):
+        def reply(*content, status="completed"):
+            return {"status": status, "output": [{"type": "message", "content": list(content)}]}
+
         responses = [
-            ({"choices": [{"finish_reason": "content_filter", "message": {"content": ""}}]}, "거절"),
-            ({"choices": [{"finish_reason": "stop", "message": {"refusal": "no", "content": None}}]}, "거절"),
-            ({"choices": [{"finish_reason": "length", "message": {"content": "{}"}}]}, "처리"),
-            ({"choices": []}, "처리"),
-            ({"choices": [{"finish_reason": "stop", "message": {"content": "not json"}}]}, "처리"),
+            (reply({"type": "refusal", "refusal": "no"}), "거절"),
+            (reply({"type": "output_text", "text": "{}"}, status="incomplete"), "처리"),
+            ({"status": "completed", "output": []}, "처리"),
+            (reply({"type": "output_text", "text": "not json"}), "처리"),
         ]
         for response, message in responses:
             with self.subTest(response=response), patch.object(
