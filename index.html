@@ -22,6 +22,7 @@
         <div class="eyebrow"><span>✦</span> 나만의 학습 메이트</div>
         <h1 id="page-title">먼저 나에게 맞는<br><em>난이도를 골라요</em></h1>
         <p>선택한 수준을 벗어나지 않도록 문제를 만들고 검토해요.<br>난이도 선택 후 과목과 학습 주제를 입력할 수 있어요.</p>
+        <p id="online-link" hidden>이 파일 대신 <a href="https://aistudy-hjeon0001.onrender.com/">온라인 앱 열기</a>를 이용해 주세요.</p>
       </div>
 
       <form id="quiz-form">
@@ -68,6 +69,7 @@
             <button type="submit" id="generate">문제 만들기 <span>→</span></button>
           </div>
           <p class="form-note"><span>✧</span> 선택한 수준에 맞춰 객관식 문제 5개를 만들어요. AI 검토를 거치지만 난이도와 정답의 정확성이 보장되지는 않습니다.</p>
+          <p class="form-note">입력 내용과 생성된 카드는 모두에게 공개됩니다. 개인정보를 입력하지 마세요. 전체 사용자는 하루 12회(UTC 기준) 생성할 수 있으며, 서버 재시작 시 저장된 카드와 횟수가 초기화될 수 있습니다.</p>
           <p id="form-message" class="message" role="status" aria-live="polite"></p>
         </section>
       </form>
@@ -75,8 +77,8 @@
 
     <section id="saved-section" class="saved-section" aria-labelledby="saved-title" hidden>
       <div class="section-heading">
-        <div><span class="step">MY LEARNING</span><h2 id="saved-title">나의 학습 카드 <span id="set-count" class="count">0</span></h2></div>
-        <span class="section-hint">최근 생성한 문제를 다시 볼 수 있어요</span>
+        <div><span class="step">LEARNING CARDS</span><h2 id="saved-title">공개 학습 카드 <span id="set-count" class="count">0</span></h2></div>
+        <span class="section-hint">모든 사용자가 최근 문제를 볼 수 있어요</span>
       </div>
       <div id="saved-content" aria-live="polite"><div class="empty"><span class="empty-icon">✧</span><strong>아직 만들어진 학습 카드가 없어요</strong><p>첫 번째 문제를 만들고 배움을 시작해 보세요.</p></div></div>
     </section>

@@ -1,10 +1,12 @@
-import base64
 import json
+import sqlite3
 import tempfile
 import threading
 import unittest
 import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
@@ -118,18 +120,33 @@ class HttpTests(unittest.TestCase):
         with urllib.request.urlopen(self.url + "/") as response:
             self.assertIn("나의 난이도 선택하기", response.read().decode("utf-8"))
 
-    def test_basic_auth_protects_pages_and_api(self):
+    def test_pages_and_api_are_public_even_if_old_credentials_are_set(self):
         credentials = {"APP_USERNAME": "learner", "APP_PASSWORD": "a-long-test-password"}
         with patch.dict(server.os.environ, credentials):
-            with self.assertRaises(urllib.error.HTTPError) as error:
-                urllib.request.urlopen(self.url + "/")
-            self.assertEqual(error.exception.code, 401)
+            for path in ("/", "/api/sets"):
+                with urllib.request.urlopen(self.url + path) as response:
+                    self.assertEqual(response.status, 200)
 
-            request = urllib.request.Request(self.url + "/")
-            token = base64.b64encode(b"learner:a-long-test-password").decode("ascii")
-            request.add_header("Authorization", "Basic " + token)
-            with urllib.request.urlopen(request) as response:
-                self.assertEqual(response.status, 200)
+    def test_limit_counts_failed_generation_but_not_invalid_input(self):
+        payload = {"subject": "AI", "topic": "이해", "level": "easy"}
+        self.assertEqual(self.post({**payload, "level": "invalid"})[0], 400)
+        with patch.object(server, "generate_questions", side_effect=server.AppError("검토 실패")) as generate:
+            for _ in range(12):
+                self.assertEqual(self.post(payload)[0], 502)
+            status, result = self.post(payload)
+        self.assertEqual(status, 429)
+        self.assertIn("12회", result["error"])
+        self.assertEqual(generate.call_count, 12)
+
+    def test_daily_limit_is_atomic_and_resets_next_day(self):
+        with ThreadPoolExecutor(max_workers=20) as executor:
+            results = list(executor.map(lambda _: server.reserve_generation(), range(20)))
+        self.assertEqual(sum(results), 12)
+        with closing(sqlite3.connect(server.DB_PATH)) as db, db:
+            db.execute("UPDATE generation_usage SET day = date('now', '-1 day')")
+        self.assertTrue(server.reserve_generation())
+        with closing(sqlite3.connect(server.DB_PATH)) as db:
+            self.assertEqual(db.execute("SELECT count FROM generation_usage").fetchall(), [(1,)])
 
 
 if __name__ == "__main__":

@@ -1,6 +1,3 @@
-import base64
-import binascii
-import hmac
 import json
 import os
 import sqlite3
@@ -15,6 +12,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 DB_PATH = Path(os.environ.get("DB_PATH", ROOT / "questions.db"))
 MODEL = os.environ.get("OPENAI_MODEL", "gpt-4.1-mini")
+DAILY_GENERATION_LIMIT = 12
 LEVELS = {
     "easy": ("쉬움", "초등학교 교사", "초등학생이 이해할 수 있는 기초 개념과 일상적인 예시"),
     "medium": ("보통", "중·고등학교 교사", "중학생부터 고등학생 수준의 개념과 적용"),
@@ -69,6 +67,25 @@ def init_db():
                 created_at TEXT NOT NULL DEFAULT (datetime('now'))
             )"""
         )
+        db.execute(
+            """CREATE TABLE IF NOT EXISTS generation_usage (
+                day TEXT PRIMARY KEY,
+                count INTEGER NOT NULL
+            )"""
+        )
+
+
+def reserve_generation():
+    with closing(sqlite3.connect(DB_PATH)) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        db.execute("DELETE FROM generation_usage WHERE day < date('now')")
+        cursor = db.execute(
+            """INSERT INTO generation_usage (day, count) VALUES (date('now'), 1)
+               ON CONFLICT(day) DO UPDATE SET count = count + 1
+               WHERE count < ?""",
+            (DAILY_GENERATION_LIMIT,),
+        )
+        return cursor.rowcount == 1
 
 
 def ask_openai(instructions, data, schema_name, schema):
@@ -214,33 +231,6 @@ def read_sets():
 
 
 class Handler(BaseHTTPRequestHandler):
-    def require_auth(self):
-        username = os.environ.get("APP_USERNAME", "")
-        password = os.environ.get("APP_PASSWORD", "")
-        if not username and not password:
-            return True
-
-        header = self.headers.get("Authorization", "")
-        scheme = supplied_username = supplied_password = separator = ""
-        try:
-            scheme, encoded = header.split(" ", 1)
-            supplied = base64.b64decode(encoded, validate=True).decode("utf-8")
-            supplied_username, separator, supplied_password = supplied.partition(":")
-        except (ValueError, UnicodeDecodeError, binascii.Error):
-            pass
-        if scheme == "Basic" and separator and hmac.compare_digest(
-            supplied_username.encode("utf-8"), username.encode("utf-8")
-        ) and hmac.compare_digest(
-            supplied_password.encode("utf-8"), password.encode("utf-8")
-        ):
-            return True
-
-        self.send_response(401)
-        self.send_header("WWW-Authenticate", 'Basic realm="AiStudy"')
-        self.send_header("Content-Length", "0")
-        self.end_headers()
-        return False
-
     def send_json(self, status, value):
         body = json.dumps(value, ensure_ascii=False).encode("utf-8")
         self.send_response(status)
@@ -251,8 +241,6 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
-        if not self.require_auth():
-            return
         if self.path == "/api/sets":
             try:
                 self.send_json(200, {"sets": read_sets()})
@@ -282,8 +270,6 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(content)
 
     def do_POST(self):
-        if not self.require_auth():
-            return
         if self.path != "/api/sets":
             self.send_error(404)
             return
@@ -306,6 +292,9 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(400, {"error": "과목, 주제와 난이도를 올바르게 입력해 주세요."})
             return
         try:
+            if not reserve_generation():
+                self.send_json(429, {"error": "오늘의 전체 문제 생성 횟수(12회)를 모두 사용했습니다. UTC 기준 다음 날 다시 시도해 주세요."})
+                return
             questions = generate_questions(subject, topic, level)
             set_id = save_set(subject, topic, level, questions)
             self.send_json(201, {"id": set_id})
@@ -313,7 +302,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(502, {"error": str(exc)})
         except sqlite3.Error as exc:
             print(f"Database write error: {exc}", file=sys.stderr)
-            self.send_json(500, {"error": "생성한 문제를 저장하지 못했습니다."})
+            self.send_json(500, {"error": "문제 생성 기록 또는 결과를 저장하지 못했습니다."})
 
 
 def main():
@@ -321,16 +310,6 @@ def main():
     try:
         port = int(os.environ.get("PORT", "8000"))
         host = os.environ.get("HOST", "127.0.0.1")
-        username = os.environ.get("APP_USERNAME", "")
-        password = os.environ.get("APP_PASSWORD", "")
-        if bool(username) != bool(password):
-            raise ValueError("APP_USERNAME and APP_PASSWORD must be set together.")
-        if host not in ("127.0.0.1", "localhost") and (
-            not username or len(password) < 16
-        ):
-            raise ValueError(
-                "Public hosting requires APP_USERNAME and an APP_PASSWORD of at least 16 characters."
-            )
         server = ThreadingHTTPServer((host, port), Handler)
     except (ValueError, OSError) as exc:
         print(f"서버를 시작하지 못했습니다: {exc}", file=sys.stderr)

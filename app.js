@@ -10,10 +10,14 @@ const message = document.querySelector("#form-message");
 const savedContent = document.querySelector("#saved-content");
 const count = document.querySelector("#set-count");
 const levelNames = { easy: "쉬움", medium: "보통", hard: "어려움" };
-const serverRequiredMessage = "문제 생성과 저장에는 앱 서버가 필요합니다. PowerShell에서 python server.py를 실행한 뒤 http://127.0.0.1:8000 으로 접속해 주세요.";
+const serverRequiredMessage = "문제 생성과 저장은 위의 온라인 앱에서 이용해 주세요.";
 
 function isOpenedFromFile() {
   return window.location.protocol === "file:";
+}
+
+if (isOpenedFromFile()) {
+  document.querySelector("#online-link").hidden = false;
 }
 
 form.querySelectorAll('input[name="level"]').forEach((input) => {
