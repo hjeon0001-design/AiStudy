@@ -1,3 +1,4 @@
+import io
 import json
 import sqlite3
 import tempfile
@@ -28,7 +29,7 @@ def sample_questions():
 class GenerationTests(unittest.TestCase):
     def test_review_rejects_then_accepts(self):
         questions = sample_questions()
-        with patch.object(server, "ask_openai", side_effect=[
+        with patch.object(server, "ask_gemini", side_effect=[
             {"questions": questions}, {"approved": False, "reason": "수준을 낮추세요"},
             {"questions": questions}, {"approved": True, "reason": "적절함"},
         ]) as api:
@@ -40,7 +41,7 @@ class GenerationTests(unittest.TestCase):
 
     def test_repeated_rejection_fails(self):
         questions = sample_questions()
-        with patch.object(server, "ask_openai", side_effect=[
+        with patch.object(server, "ask_gemini", side_effect=[
             {"questions": questions}, {"approved": False, "reason": "너무 어려움"},
             {"questions": questions}, {"approved": False, "reason": "너무 어려움"},
         ]):
@@ -50,15 +51,82 @@ class GenerationTests(unittest.TestCase):
     def test_invalid_quiz_is_not_reviewed_or_accepted(self):
         questions = sample_questions()
         questions[0]["answer"] = 5
-        with patch.object(server, "ask_openai", return_value={"questions": questions}) as api:
+        with patch.object(server, "ask_gemini", return_value={"questions": questions}) as api:
             with self.assertRaises(server.AppError):
                 server.generate_questions("AI", "AI 이해", "hard")
         self.assertEqual(api.call_count, 2)
 
     def test_missing_key_gives_clear_error(self):
-        with patch.dict(server.os.environ, {"OPENAI_API_KEY": ""}):
-            with self.assertRaisesRegex(server.AppError, "OPENAI_API_KEY"):
-                server.ask_openai("instructions", {}, "test", {})
+        with patch.dict(server.os.environ, {"GEMINI_API_KEY": ""}):
+            with self.assertRaisesRegex(server.AppError, "GEMINI_API_KEY"):
+                server.ask_gemini("instructions", {}, {})
+
+
+class GeminiTests(unittest.TestCase):
+    def setUp(self):
+        self.key_patch = patch.dict(server.os.environ, {"GEMINI_API_KEY": "test-key"})
+        self.key_patch.start()
+        self.addCleanup(self.key_patch.stop)
+
+    def test_request_and_structured_response(self):
+        response = {
+            "candidates": [{
+                "finishReason": "STOP",
+                "content": {"parts": [
+                    {"thought": True, "text": "internal thought"},
+                    {"text": '{"approved": true,'},
+                    {"text": ' "reason": "적절함"}'},
+                ]},
+            }],
+        }
+        with patch.object(server.urllib.request, "urlopen", return_value=io.BytesIO(
+            json.dumps(response, ensure_ascii=False).encode("utf-8")
+        )) as urlopen:
+            result = server.ask_gemini("검토 지시", {"subject": "수학"}, server.REVIEW_SCHEMA)
+        self.assertEqual(result, {"approved": True, "reason": "적절함"})
+        request = urlopen.call_args.args[0]
+        self.assertEqual(request.full_url, f"https://generativelanguage.googleapis.com/v1beta/models/{server.MODEL}:generateContent")
+        self.assertEqual(request.get_header("X-goog-api-key"), "test-key")
+        self.assertNotIn("test-key", request.full_url)
+        body = json.loads(request.data)
+        self.assertEqual(body["systemInstruction"]["parts"][0]["text"], "검토 지시")
+        self.assertEqual(json.loads(body["contents"][0]["parts"][0]["text"]), {"subject": "수학"})
+        self.assertEqual(body["generationConfig"], {
+            "responseMimeType": "application/json",
+            "responseJsonSchema": server.REVIEW_SCHEMA,
+        })
+
+    def test_blocked_or_incomplete_responses_fail(self):
+        responses = [
+            ({"promptFeedback": {"blockReason": "SAFETY"}}, "거절"),
+            ({"candidates": [{"finishReason": "SAFETY"}]}, "거절"),
+            ({"candidates": [{"finishReason": "MAX_TOKENS"}]}, "처리"),
+            ({"candidates": []}, "처리"),
+            ({"candidates": [{"finishReason": "STOP", "content": {"parts": [{"text": "not json"}]}}]}, "처리"),
+        ]
+        for response, message in responses:
+            with self.subTest(response=response), patch.object(
+                server.urllib.request, "urlopen",
+                return_value=io.BytesIO(json.dumps(response).encode()),
+            ):
+                with self.assertRaisesRegex(server.AppError, message):
+                    server.ask_gemini("instructions", {}, {})
+
+    def test_http_and_connection_errors_are_clear(self):
+        for code, message in [(400, "키와 모델"), (403, "인증"), (404, "키와 모델"), (429, "한도"), (500, "서버 로그")]:
+            error = urllib.error.HTTPError("https://example.test", code, "error", {}, None)
+            with self.subTest(code=code), patch.object(server.urllib.request, "urlopen", side_effect=error):
+                with self.assertRaisesRegex(server.AppError, message):
+                    server.ask_gemini("instructions", {}, {})
+        with patch.object(server.urllib.request, "urlopen", side_effect=urllib.error.URLError("offline")):
+            with self.assertRaisesRegex(server.AppError, "연결"):
+                server.ask_gemini("instructions", {}, {})
+
+    def test_invalid_model_is_rejected_before_request(self):
+        with patch.object(server, "MODEL", "../invalid"), patch.object(server.urllib.request, "urlopen") as urlopen:
+            with self.assertRaisesRegex(server.AppError, "GEMINI_MODEL"):
+                server.ask_gemini("instructions", {}, {})
+        urlopen.assert_not_called()
 
 
 class HttpTests(unittest.TestCase):
