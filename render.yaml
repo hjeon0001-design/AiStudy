@@ -11,5 +11,5 @@ services:
         value: 0.0.0.0
       - key: DB_PATH
         value: /tmp/questions.db
-      - key: XAI_API_KEY
+      - key: GEMINI_API_KEY
         sync: false
